@@ -1,7 +1,7 @@
 import _ from 'lodash';
 import { ReactNode } from 'react';
 import { Menu, Item, Separator, Submenu } from 'react-contexify';
-import { CellContextMenuProps, ContextMenuItemClickProps, immovableObjectTypes, laserColoredObjectTypes, rotatableObjectTypes, switchAndWireTypes, rotationDirections, creatureTypes, countdownValues } from './types';
+import { CellContextMenuProps, ContextMenuItemClickProps, laserColoredObjectTypes, rotatableObjectTypes, switchAndWireTypes, rotationDirections, creatureTypes, countdownValues } from './types';
 
 export function CellContextMenu({ menuId, objects, hideAll, doorsAndWires }: CellContextMenuProps) {
   const menuItems: ReactNode[] = [];
@@ -91,22 +91,6 @@ export function CellContextMenu({ menuId, objects, hideAll, doorsAndWires }: Cel
           onMouseDown={(event) => event.stopPropagation()}
         >
           {gridObject.type}: {gridObject.exitType === 'separate' ? 'change to together' : 'change to separate'}
-        </Item>
-      );
-    }
-
-    if (immovableObjectTypes.includes(gridObject.type)) {
-      menuItems.push(
-        <Item
-          key={gridObject.type}
-          onClick={({ props }: { props?: ContextMenuItemClickProps }) => {
-            const { coordinate: { row, column }, onSetImmovable } = props!;
-            onSetImmovable({ row, column }, gridObject.id, !gridObject.isImmovable);
-            hideAll();
-          }}
-          onMouseDown={(event) => event.stopPropagation()}
-        >
-          {gridObject.type}: {gridObject.isImmovable ? 'change to movable' : 'change to immovable'}
         </Item>
       );
     }

@@ -15,9 +15,6 @@ import notWireImage from './images/not_wire.png';
 import laserEmitterOrthogonalBlue from './images/laser_emitter_orthogonal_blue.png';
 import laserEmitterOrthogonalRed from './images/laser_emitter_orthogonal_red.png';
 import reflectorOrthogonal from './images/reflector_orthogonal.png';
-import immovableLaserEmitterOrthogonalBlue from './images/immovable_laser_emitter_orthogonal_blue.png';
-import immovableLaserEmitterOrthogonalRed from './images/immovable_laser_emitter_orthogonal_red.png';
-import immovableReflectorOrthogonal from './images/immovable_reflector_orthogonal.png';
 import receiverBlue from './images/receiver_blue.png';
 import receiverRed from './images/receiver_red.png';
 import goalImage from './images/goal_cell.png';
@@ -38,7 +35,7 @@ import floor from './images/floor.png';
 import wall from './images/wall.png';
 
 export function GridObject({ objectData }: GridObjectProps) {
-  const { type, rotationDirection, isImmovable, laserColor, countdownValue, creatureType } = objectData;
+  const { type, rotationDirection, laserColor, countdownValue, creatureType } = objectData;
 
   const getImageForObject = () => {
     if (type === 'Conveyor') {
@@ -76,19 +73,6 @@ export function GridObject({ objectData }: GridObjectProps) {
     }
     if (type === 'Not Wire') {
       return notWireImage;
-    }
-    if (isImmovable) {
-      if (type === 'Emitter') {
-        if (laserColor === 'blue') {
-          return immovableLaserEmitterOrthogonalBlue;
-        }
-        if (laserColor === 'red') {
-          return immovableLaserEmitterOrthogonalRed;
-        }
-      }
-      if (type === 'Reflector') {
-        return immovableReflectorOrthogonal;
-      }
     }
     if (type === 'Emitter') {
       if (laserColor === 'blue') {

@@ -13,7 +13,6 @@ export const switchAndWireTypes: ObjectType[] = _.concat(switchTypes, wireTypes)
 export const doorTypes: ObjectType[] = ['Door', 'Platform'];
 export const rotatableObjectTypes: ObjectType[] = ['Conveyor', 'Arrow Block', 'Arrow Button', 'Emitter', 'Reflector', 'Exit', 'Creature'];
 export const laserColoredObjectTypes: ObjectType[] = ['Emitter', 'Receiver'];
-export const immovableObjectTypes: ObjectType[] = ['Emitter', 'Reflector'];
 export type ActionType = 'Move Object';
 export const actionTypes: ActionType[] = ['Move Object'];
 
@@ -34,7 +33,6 @@ export interface ObjectData {
   id: string;
   rotationDirection?: RotationDirection;
   connectedObjectIds?: string[];
-  isImmovable?: boolean;
   laserColor?: LaserColor;
   countdownValue?: number | null;
   creatureType?: CreatureType;
@@ -88,7 +86,6 @@ export interface CellProps {
   onRemoveObject: (coordinate: CellCoordinate, id: string) => void;
   onSetRotation: (coordinate: CellCoordinate, id: string, direction: RotationDirection) => void;
   onSetCreatureType: (coordinate: CellCoordinate, id: string, creatureType: CreatureType) => void;
-  onSetImmovable: (coordinate: CellCoordinate, id: string, isImmovable: boolean) => void;
   onSetLaserColor: (coordinate: CellCoordinate, id: string, laserColor: LaserColor) => void;
   onSetCountdownValue: (coordinate: CellCoordinate, id: string, countdownValue: number | null) => void;
   onSetExitLevel: (coordinate: CellCoordinate, id: string, exitLevel: string) => void;
@@ -110,7 +107,6 @@ export interface ContextMenuItemClickProps {
   onRemoveObject: (coordinate: CellCoordinate, id: string) => void;
   onSetRotation: (coordinate: CellCoordinate, id: string, direction: RotationDirection) => void;
   onSetCreatureType: (coordinate: CellCoordinate, id: string, creatureType: CreatureType) => void;
-  onSetImmovable: (coordinate: CellCoordinate, id: string, isImmovable: boolean) => void;
   onSetLaserColor: (coordinate: CellCoordinate, id: string, laserColor: LaserColor) => void;
   onSetCountdownValue: (coordinate: CellCoordinate, id: string, countdownValue: number | null) => void;
   onSetExitLevel: (coordinate: CellCoordinate, id: string, exitLevel: string) => void;

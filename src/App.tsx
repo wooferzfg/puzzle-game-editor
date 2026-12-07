@@ -5,7 +5,7 @@ import { CopyToClipboard } from 'react-copy-to-clipboard';
 import { ToastContainer, toast } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
 import { Cell } from './Cell';
-import { actionTypes, ActionType, CellCoordinate, CellState, CellType, cellTypes, immovableObjectTypes, doorTypes, GridState, JsonFormat, LaserColor, laserColoredObjectTypes, ObjectType, objectTypes, ObjectWithCoordinate, rotatableObjectTypes, RotationDirection, switchAndWireTypes, wireTypes, CreatureType, ExitType } from './types';
+import { actionTypes, ActionType, CellCoordinate, CellState, CellType, cellTypes, doorTypes, GridState, JsonFormat, LaserColor, laserColoredObjectTypes, ObjectType, objectTypes, ObjectWithCoordinate, rotatableObjectTypes, RotationDirection, switchAndWireTypes, wireTypes, CreatureType, ExitType } from './types';
 import { exportFile, loadFile } from './Storage';
 
 function App() {
@@ -78,7 +78,6 @@ function App() {
         rotationDirection: rotatableObjectTypes.includes(objectType) ? 'up' : undefined,
         id: generateId(objectType),
         connectedObjectIds: switchAndWireTypes.includes(objectType) ? [] : undefined,
-        isImmovable: immovableObjectTypes.includes(objectType) ? false : undefined,
         laserColor: laserColoredObjectTypes.includes(objectType) ? 'red' : undefined,
         countdownValue: objectType === 'Countdown' ? null : undefined,
         creatureType: objectType === 'Creature' ? 'Line of Sight' : undefined,
@@ -243,16 +242,6 @@ function App() {
 
     const objectToUpdate = cell.objects.find((cellObject) => cellObject.id === idToUpdate);
     objectToUpdate!.exitType = exitType;
-
-    updateGrid(newGrid);
-  };
-
-  const handleSetImmovable = ({ row, column }: CellCoordinate, idToUpdate: string, isImmovable: boolean) => {
-    const newGrid = _.cloneDeep(grid);
-    const cell = newGrid[row][column];
-
-    const objectToUpdate = cell.objects.find((cellObject) => cellObject.id === idToUpdate);
-    objectToUpdate!.isImmovable = isImmovable;
 
     updateGrid(newGrid);
   };
@@ -514,7 +503,6 @@ function App() {
                 onSetCreatureType={handleSetCreatureType}
                 onSetExitLevel={handleSetExitLevel}
                 onSetExitType={handleSetExitType}
-                onSetImmovable={handleSetImmovable}
                 onSetLaserColor={handleSetLaserColor}
                 onSetCountdownValue={handleSetCountdownValue}
                 onConnect={handleConnect}
