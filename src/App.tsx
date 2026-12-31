@@ -781,8 +781,8 @@ function App() {
           <div className="config-buttons-row">
             <div className="label-with-buttons large">
               <span>Add:</span>
-              <button onClick={() => addGrid('top')}>Up</button>
-              <button onClick={() => addGrid('bottom')}>Down</button>
+              <button onClick={() => addGrid('top')}>Top</button>
+              <button onClick={() => addGrid('bottom')}>Bottom</button>
               <button onClick={() => addGrid('left')}>Left</button>
               <button onClick={() => addGrid('right')}>Right</button>
             </div>
