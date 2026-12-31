@@ -1,5 +1,6 @@
 import _ from 'lodash';
 import { useId } from 'react';
+import { createPortal } from 'react-dom';
 import { Tooltip as ReactTooltip } from 'react-tooltip';
 import { TooltipProps } from './types';
 
@@ -18,12 +19,16 @@ export function Tooltip({ children, tooltipContent }: TooltipProps) {
       data-tooltip-variant="light"
     >
       {children}
-      <ReactTooltip
-        id={tooltipId}
-        className="tooltip-element"
-      >
-        {tooltipContent}
-      </ReactTooltip>
+      {createPortal(
+        <ReactTooltip
+          id={tooltipId}
+          className="tooltip-element"
+          positionStrategy="fixed"
+        >
+          {tooltipContent}
+        </ReactTooltip>,
+        document.body,
+      )}
     </div>
   );
 }

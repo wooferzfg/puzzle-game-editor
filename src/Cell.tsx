@@ -1,5 +1,6 @@
 import _ from 'lodash';
 import React from 'react';
+import { createPortal } from 'react-dom';
 import { useContextMenu } from 'react-contexify';
 import 'react-contexify/dist/ReactContexify.css';
 import { CellContextMenu } from './CellContextMenu';
@@ -9,9 +10,13 @@ import { Tooltip } from './Tooltip';
 
 export function Cell({
   coordinate: { row, column },
+  gridName,
+  isActive,
+  onSelect,
   cellType,
   objects,
   isHighlighted,
+  exitIssueMessage,
   onMouseDown,
   onMouseEnter,
   onRemoveObject,
@@ -25,10 +30,21 @@ export function Cell({
   onDisconnect,
   doorsAndWires,
 }: CellProps) {
-  const menuId = `${row}-${column}`;
+  const menuId = React.useId();
   const { show, hideAll } = useContextMenu({ id: menuId });
+  const callbacks = React.useRef({
+    onRemoveObject, onSetRotation, onSetCreatureType, onSetExitLevel,
+    onSetExitType, onSetLaserColor, onSetCountdownValue, onConnect, onDisconnect,
+  });
+  callbacks.current = {
+    onRemoveObject, onSetRotation, onSetCreatureType, onSetExitLevel,
+    onSetExitType, onSetLaserColor, onSetCountdownValue, onConnect, onDisconnect,
+  };
 
   const handleContextMenu = (event: React.MouseEvent) => {
+    if (!isActive) {
+      onSelect();
+    }
     if (objects.length === 0) {
       return;
     }
@@ -36,15 +52,15 @@ export function Cell({
 
     const props: ContextMenuItemClickProps = {
       coordinate: { row, column },
-      onRemoveObject,
-      onSetRotation,
-      onSetCreatureType,
-      onSetExitLevel,
-      onSetExitType,
-      onSetLaserColor,
-      onSetCountdownValue,
-      onConnect,
-      onDisconnect,
+      onRemoveObject: (...args) => callbacks.current.onRemoveObject(...args),
+      onSetRotation: (...args) => callbacks.current.onSetRotation(...args),
+      onSetCreatureType: (...args) => callbacks.current.onSetCreatureType(...args),
+      onSetExitLevel: (...args) => callbacks.current.onSetExitLevel(...args),
+      onSetExitType: (...args) => callbacks.current.onSetExitType(...args),
+      onSetLaserColor: (...args) => callbacks.current.onSetLaserColor(...args),
+      onSetCountdownValue: (...args) => callbacks.current.onSetCountdownValue(...args),
+      onConnect: (...args) => callbacks.current.onConnect(...args),
+      onDisconnect: (...args) => callbacks.current.onDisconnect(...args),
     };
     show({
       event,
@@ -72,13 +88,25 @@ export function Cell({
     const exitLevelText = object.exitLevel ? ` => ${object.exitLevel} [${object.exitType}]` : '';
     return `${object.id} ${connectedObjectText} ${exitLevelText}`;
   }
-  const objectIdsTooltip = _.isEmpty(objects) ? null : objects.map((object) => <div>{getTooltipText(object)}</div>);
+
+  const getHoverTooltip = () => {
+    if (_.isEmpty(objects) && !exitIssueMessage) {
+      return null;
+    }
+    return (
+      <>
+        {objects.map((object) => <div key={object.id}>{getTooltipText(object)}</div>)}
+        {exitIssueMessage && <div>{exitIssueMessage}</div>}
+      </>
+    );
+  };
 
   return (
-    <Tooltip tooltipContent={objectIdsTooltip}>
+    <Tooltip tooltipContent={getHoverTooltip()}>
       <div
         key={`${row}-${column}`}
-        className={`grid-item ${isHighlighted ? 'highlighted' : ''}`}
+        className={`grid-item ${isHighlighted ? 'highlighted' : ''} ${exitIssueMessage ? 'exit-invalid' : ''}`}
+        title={exitIssueMessage}
         onMouseDown={onMouseDown}
         onMouseEnter={onMouseEnter}
         onContextMenu={handleContextMenu}
@@ -88,12 +116,17 @@ export function Cell({
           {objects.map((objectData) => (
             <GridObject key={objectData.type} objectData={objectData} />
           ))}
-          <CellContextMenu
-            menuId={menuId}
-            objects={objects}
-            hideAll={hideAll}
-            doorsAndWires={doorsAndWires}
-          />
+          {objects.length > 0 && createPortal(
+            <CellContextMenu
+              menuId={menuId}
+              objects={objects}
+              hideAll={hideAll}
+              doorsAndWires={doorsAndWires}
+              sourceLocalCoordinate={{ row, column }}
+              sourceGridName={gridName}
+            />,
+            document.body,
+          )}
       </div>
     </Tooltip>
   );

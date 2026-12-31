@@ -2,8 +2,16 @@ import _ from 'lodash';
 import { ReactNode } from 'react';
 import { Menu, Item, Separator, Submenu } from 'react-contexify';
 import { CellContextMenuProps, ContextMenuItemClickProps, laserColoredObjectTypes, rotatableObjectTypes, switchAndWireTypes, rotationDirections, creatureTypes, countdownValues } from './types';
+import { getSortedConnectionCandidates } from './gridCalculations';
 
-export function CellContextMenu({ menuId, objects, hideAll, doorsAndWires }: CellContextMenuProps) {
+export function CellContextMenu({
+  menuId,
+  objects,
+  hideAll,
+  doorsAndWires,
+  sourceLocalCoordinate,
+  sourceGridName,
+}: CellContextMenuProps) {
   const menuItems: ReactNode[] = [];
 
   objects.forEach((gridObject, index) => {
@@ -13,7 +21,7 @@ export function CellContextMenu({ menuId, objects, hideAll, doorsAndWires }: Cel
 
     menuItems.push(
       <Item
-        key={gridObject.type}
+        key={`${gridObject.id}-remove`}
         onClick={({ props }: { props?: ContextMenuItemClickProps }) => {
           const { coordinate: { row, column }, onRemoveObject } = props!;
           onRemoveObject({ row, column }, gridObject.id);
@@ -29,7 +37,7 @@ export function CellContextMenu({ menuId, objects, hideAll, doorsAndWires }: Cel
       rotationDirections.forEach((direction) => {
         menuItems.push(
           <Item
-            key={gridObject.type}
+            key={`${gridObject.id}-rotation-${direction}`}
             onClick={({ props }: { props?: ContextMenuItemClickProps }) => {
               const { coordinate: { row, column }, onSetRotation } = props!;
               onSetRotation({ row, column }, gridObject.id, direction);
@@ -47,7 +55,7 @@ export function CellContextMenu({ menuId, objects, hideAll, doorsAndWires }: Cel
       creatureTypes.forEach((creatureType) => {
         menuItems.push(
           <Item
-            key={gridObject.type}
+            key={`${gridObject.id}-creature-${creatureType}`}
             onClick={({ props }: { props?: ContextMenuItemClickProps }) => {
               const { coordinate: { row, column }, onSetCreatureType } = props!;
               onSetCreatureType({ row, column }, gridObject.id, creatureType);
@@ -64,25 +72,7 @@ export function CellContextMenu({ menuId, objects, hideAll, doorsAndWires }: Cel
     if (gridObject.type === 'Exit') {
       menuItems.push(
         <Item
-          key={gridObject.type}
-          onClick={({ props }: { props?: ContextMenuItemClickProps }) => {
-            const { coordinate: { row, column }, onSetExitLevel } = props!;
-            const updatedExitLevel = prompt('Enter exit level:');
-            if (updatedExitLevel === null) {
-              return;
-            }
-            onSetExitLevel({ row, column }, gridObject.id, updatedExitLevel);
-            hideAll();
-          }}
-          onMouseDown={(event) => event.stopPropagation()}
-        >
-          Change Exit Level
-        </Item>
-      );
-
-      menuItems.push(
-        <Item
-          key={gridObject.type}
+          key={`${gridObject.id}-exit-type`}
           onClick={({ props }: { props?: ContextMenuItemClickProps }) => {
             const { coordinate: { row, column }, onSetExitType } = props!;
             onSetExitType({ row, column }, gridObject.id, gridObject.exitType === 'separate' ? 'together' : 'separate');
@@ -99,7 +89,7 @@ export function CellContextMenu({ menuId, objects, hideAll, doorsAndWires }: Cel
       const newLaserColor = gridObject.laserColor === 'red' ? 'blue' : 'red';
       menuItems.push(
         <Item
-          key={gridObject.type}
+          key={`${gridObject.id}-laser-color`}
           onClick={({ props }: { props?: ContextMenuItemClickProps }) => {
             const { coordinate: { row, column }, onSetLaserColor } = props!;
             onSetLaserColor({ row, column }, gridObject.id, newLaserColor);
@@ -116,7 +106,7 @@ export function CellContextMenu({ menuId, objects, hideAll, doorsAndWires }: Cel
       countdownValues.forEach((countdownValue) => {
         menuItems.push(
           <Item
-            key={gridObject.type}
+            key={`${gridObject.id}-countdown-${countdownValue}`}
             onClick={({ props }: { props?: ContextMenuItemClickProps }) => {
               const { coordinate: { row, column }, onSetCountdownValue } = props!;
               onSetCountdownValue({ row, column }, gridObject.id, countdownValue);
@@ -133,14 +123,20 @@ export function CellContextMenu({ menuId, objects, hideAll, doorsAndWires }: Cel
     if (switchAndWireTypes.includes(gridObject.type)) {
       const connectSubMenuItems: ReactNode[] = [];
 
-      doorsAndWires.forEach((doorOrWire) => {
+      const sortedDoorsAndWires = getSortedConnectionCandidates(
+        sourceGridName,
+        sourceLocalCoordinate,
+        gridObject,
+        doorsAndWires
+      );
+      sortedDoorsAndWires.forEach((doorOrWire) => {
         if (doorOrWire.object.id === gridObject.id || doorOrWire.object.connectedObjectIds?.includes(gridObject.id)) {
           return;
         }
 
         connectSubMenuItems.push(
           <Item
-            key={gridObject.type}
+            key={`${gridObject.id}-connect-${doorOrWire.object.id}`}
             onClick={({ props }: { props?: ContextMenuItemClickProps }) => {
               const { coordinate: { row, column }, onConnect } = props!;
               onConnect({ row, column }, gridObject.id, doorOrWire.object.id);
@@ -155,7 +151,7 @@ export function CellContextMenu({ menuId, objects, hideAll, doorsAndWires }: Cel
 
       const disconnectSubMenuItems: ReactNode[] = gridObject.connectedObjectIds!.map((connectedObjectId) => (
         <Item
-          key={gridObject.type}
+          key={`${gridObject.id}-disconnect-${connectedObjectId}`}
           onClick={({ props }: { props?: ContextMenuItemClickProps }) => {
             const { coordinate: { row, column }, onDisconnect } = props!;
             onDisconnect({ row, column }, gridObject.id, connectedObjectId);
@@ -169,14 +165,14 @@ export function CellContextMenu({ menuId, objects, hideAll, doorsAndWires }: Cel
 
       if (!_.isEmpty(connectSubMenuItems)) {
         menuItems.push(
-          <Submenu label={`${gridObject.type}: Connect to...`}>
+          <Submenu key={`${gridObject.id}-connect`} className="connection-submenu" label={`${gridObject.type}: Connect to...`}>
             {connectSubMenuItems}
           </Submenu>
         );
       }
       if (!_.isEmpty(disconnectSubMenuItems)) {
         menuItems.push(
-          <Submenu label={`${gridObject.type}: Disconnect from...`}>
+          <Submenu key={`${gridObject.id}-disconnect`} className="connection-submenu" label={`${gridObject.type}: Disconnect from...`}>
             {disconnectSubMenuItems}
           </Submenu>
         );

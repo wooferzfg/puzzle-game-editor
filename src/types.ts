@@ -11,7 +11,7 @@ export const switchTypes: ObjectType[] = ['Button', 'Arrow Button', 'Receiver'];
 export const wireTypes: ObjectType[] = ['And Wire', 'Or Wire', 'Not Wire'];
 export const switchAndWireTypes: ObjectType[] = _.concat(switchTypes, wireTypes);
 export const doorTypes: ObjectType[] = ['Door', 'Platform'];
-export const rotatableObjectTypes: ObjectType[] = ['Conveyor', 'Arrow Block', 'Arrow Button', 'Emitter', 'Reflector', 'Exit', 'Creature'];
+export const rotatableObjectTypes: ObjectType[] = ['Conveyor', 'Arrow Block', 'Arrow Button', 'Emitter', 'Reflector', 'Creature'];
 export const laserColoredObjectTypes: ObjectType[] = ['Emitter', 'Receiver'];
 export type ActionType = 'Move Object';
 export const actionTypes: ActionType[] = ['Move Object'];
@@ -27,6 +27,8 @@ export const countdownValues = [null, 1, 2, 3, 4, 5];
 export type LaserColor = 'red' | 'blue';
 
 export type ExitType = 'separate' | 'together';
+
+export const START_GRID_NAME = 'start';
 
 export interface ObjectData {
   type: ObjectType;
@@ -46,7 +48,9 @@ interface JsonObjectData extends Omit<ObjectData, 'id'> {
 
 export interface ObjectWithCoordinate {
   object: ObjectData;
-  coordinate: CellCoordinate;
+  localCoordinate: CellCoordinate;
+  gridName: string;
+  globalCoordinate: CellCoordinate;
 }
 
 export interface CellState {
@@ -66,21 +70,52 @@ export interface CellCoordinate {
 
 export type GridState = CellState[][];
 
-type JsonGridState = JsonCellState[][];
+export type JsonGridState = JsonCellState[][];
+
+export interface JsonGridData {
+  cells: JsonGridState;
+  topY: number;
+  leftX: number;
+}
 
 export interface JsonFormat {
-  start: {
-    cells: JsonGridState,
-    topY: number,
-    leftX: number,
-  }
+  [gridName: string]: JsonGridData;
+}
+
+export interface GridData {
+  name: string;
+  cells: GridState;
+  topY: number;
+  leftX: number;
+}
+
+export interface ExitCoordinate {
+  gridName: string;
+  localCoordinate: CellCoordinate;
+  globalCoordinate: CellCoordinate;
+  id: string;
+  exitType: 'separate' | 'together';
+}
+
+export interface ExitIssue {
+  exitCoordinate: ExitCoordinate;
+  message: string;
+}
+
+export interface GridOverlapIssue {
+  gridNames: [string, string];
+  message: string;
 }
 
 export interface CellProps {
   coordinate: CellCoordinate;
+  gridName: string;
+  isActive: boolean;
+  onSelect: () => void;
   cellType: CellType;
   objects: ObjectData[];
   isHighlighted: boolean;
+  exitIssueMessage?: string;
   onMouseDown: (event: React.MouseEvent<HTMLDivElement, MouseEvent>) => void;
   onMouseEnter: () => void;
   onRemoveObject: (coordinate: CellCoordinate, id: string) => void;
@@ -100,6 +135,8 @@ export interface CellContextMenuProps {
   objects: ObjectData[];
   hideAll: () => void;
   doorsAndWires: ObjectWithCoordinate[];
+  sourceLocalCoordinate: CellCoordinate;
+  sourceGridName: string;
 }
 
 export interface ContextMenuItemClickProps {
@@ -123,3 +160,20 @@ export interface TooltipProps {
   children: ReactNode;
   tooltipContent: ReactNode;
 }
+
+export interface PanPoint {
+  x: number;
+  y: number;
+}
+
+export interface PanStart {
+  mousePoint: PanPoint;
+  panPoint: PanPoint;
+}
+
+export interface HoverCell {
+  gridName: string;
+  localCoordinate: CellCoordinate;
+}
+
+export type GridSide = 'top' | 'bottom' | 'left' | 'right';

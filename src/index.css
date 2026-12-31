@@ -69,9 +69,28 @@ code {
 }
 
 .sidebar {
-  height: calc(100vh - 20px);
-  width: 300px;
+  box-sizing: border-box;
+  height: 100vh;
+  flex: 0 0 320px;
   padding: 10px;
+  overflow-y: auto;
+}
+
+.sidebar .grid-select-container {
+  width: 100%;
+  display: flex;
+  gap: 10px;
+  margin-bottom: 5px;
+}
+
+.sidebar .grid-select-container .grid-select {
+  flex: 1;
+  min-width: 0;
+}
+
+.sidebar .grid-select-container button {
+  width: auto;
+  white-space: nowrap;
 }
 
 .sidebar button {
@@ -89,21 +108,120 @@ code {
 
 .sidebar, .config-buttons {
   display: flex;
-  flex-wrap: wrap;
   flex-direction: column;
   gap: 10px;
 }
 
 .config-buttons {
-  justify-content: end;
+  flex: 0 0 auto;
+  margin-top: 10px;
+}
+
+.label-with-buttons {
+  display: flex;
+  align-items: center;
+  gap: 5px;
   flex-grow: 1;
+}
+
+.label-with-buttons.small button {
+  width: 35px;
+}
+
+.label-with-buttons.small span {
+  width: 60px;
+}
+
+.label-with-buttons.large button, .label-with-buttons.large span {
+  width: 55px;
 }
 
 .config-buttons-row, .sidebar-row {
   display: flex;
-  gap: 10px;
+  gap: 20px;
+  flex-shrink: 0;
+}
+
+.config-buttons-row button, .sidebar-row button {
+  min-width: 0;
 }
 
 .main-container {
   display: flex;
+}
+
+.viewport {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  height: 100vh;
+  overflow: hidden;
+  user-select: none;
+  touch-action: none;
+}
+
+.viewport.panning {
+  cursor: grabbing;
+}
+
+.level-world {
+  position: absolute;
+  transform-origin: 0 0;
+  width: 20000px;
+  height: 20000px;
+  will-change: transform;
+}
+
+.grid {
+  position: absolute;
+  transition: filter 100ms ease, opacity 100ms ease;
+  height: fit-content;
+  margin: 0;
+  cursor: pointer;
+}
+
+.grid-selected {
+  filter: none;
+  opacity: 1;
+}
+
+.grid-faded {
+  cursor: pointer;
+}
+
+.grid-faded .grid-item:not(.highlighted) .grid-object {
+  filter: grayscale(0.85);
+}
+
+.grid-faded .grid-item:not(.highlighted)::after {
+  content: ''; /* pseudo element for the background */
+  position: absolute;
+  inset: 0;
+  background: rgba(255, 255, 255, 0.45);
+  pointer-events: none;
+}
+
+.exit-invalid {
+  z-index: 2;
+}
+
+.grid-overlap, .exit-invalid {
+  outline: 3px solid #ff2020;
+  box-shadow: 0 0 12px 4px rgba(255, 32, 32, 0.9);
+}
+
+.validation-errors {
+  max-height: 120px;
+  overflow-y: auto;
+  color: #a00000;
+  font-size: 12px;
+}
+
+.connection-submenu > .contexify_submenu {
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.viewport-help {
+  font-size: 12px;
 }

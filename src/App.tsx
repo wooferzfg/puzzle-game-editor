@@ -1,440 +1,733 @@
-import React, { useMemo, useState, useEffect, useCallback } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import _ from 'lodash';
 import 'react-contexify/dist/ReactContexify.css';
 import { CopyToClipboard } from 'react-copy-to-clipboard';
 import { ToastContainer, toast } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
 import { Cell } from './Cell';
-import { actionTypes, ActionType, CellCoordinate, CellState, CellType, cellTypes, doorTypes, GridState, JsonFormat, LaserColor, laserColoredObjectTypes, ObjectType, objectTypes, ObjectWithCoordinate, rotatableObjectTypes, RotationDirection, switchAndWireTypes, wireTypes, CreatureType, ExitType } from './types';
+import {
+  ActionType,
+  CellCoordinate,
+  CellState,
+  CellType,
+  ExitType,
+  GridData,
+  GridState,
+  JsonFormat,
+  LaserColor,
+  ObjectType,
+  RotationDirection,
+  actionTypes,
+  cellTypes,
+  doorTypes,
+  laserColoredObjectTypes,
+  objectTypes,
+  rotatableObjectTypes,
+  switchAndWireTypes,
+  wireTypes,
+  CreatureType,
+  ObjectWithCoordinate,
+  START_GRID_NAME,
+  HoverCell,
+  PanStart,
+  ObjectData,
+  GridSide
+} from './types';
 import { exportFile, loadFile } from './Storage';
+import {
+  analyzeExits,
+  applyExitLinks,
+  findGridOverlaps,
+  generateUniqueId,
+  getAllObjects,
+  loadGridsFromJson,
+  moveAttachedGrids,
+  CELL_STEP,
+  constrainPan,
+  getObjectsAtCell,
+  areCoordinatesMatching,
+  getNewGridLeftX,
+  getNewGridTopY,
+  NEW_GRID_SIZE
+} from './gridCalculations';
+
+const emptyGrid = (width: number, height: number): GridState =>
+  Array.from({ length: height }, () =>
+    Array.from({ length: width }, () => ({
+      cellType: 'Void' as CellType,
+      objects: [],
+    })),
+  );
 
 function App() {
-  const [selectedButton, setSelectedButton] = useState<CellType | ObjectType | ActionType>(
-    'Void',
-  );
-  const [gridStack, setGridStack] = useState<GridState[]>([]);
-  const [grid, setGrid] = useState<GridState>(
-    _.map(_.range(10), () =>
-      _.map(_.range(10), () => ({
-        cellType: 'Void',
-        objects: [],
-      })),
-    ),
-  );
+  const [selectedButton, setSelectedButton] = useState<CellType | ObjectType | ActionType>('Void');
+  const [grids, setGrids] = useState<GridData[]>([
+    { name: START_GRID_NAME, cells: emptyGrid(NEW_GRID_SIZE, NEW_GRID_SIZE), leftX: 0, topY: 0 },
+  ]);
+  const [selectedGridName, setSelectedGridName] = useState(START_GRID_NAME);
+  const [gridStack, setGridStack] = useState<GridData[][]>([]);
   const [mouseDownOnCell, setMouseDownOnCell] = useState<CellCoordinate | null>(null);
-  const [hoverCell, setHoverCell] = useState<CellCoordinate | null>(null);
   const [objectIdsBeingMoved, setObjectIdsBeingMoved] = useState<string[]>([]);
-  const [highlightedCells, setHighlightedCells] = useState<CellCoordinate[]>([]);
+  const [hoverCell, setHoverCell] = useState<HoverCell | null>(null);
+  const [highlightedCells, setHighlightedCells] = useState<ObjectWithCoordinate[]>([]);
+  const [zoom, setZoom] = useState(1);
+  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [isPanning, setIsPanning] = useState(false);
+  const [spacePressed, setSpacePressed] = useState(false);
+  const panStart = useRef<PanStart>({ mousePoint: { x: 0, y: 0 }, panPoint: { x: 0, y: 0 } });
+  const viewportRef = useRef<HTMLDivElement>(null);
 
-  const cleanConnections = (newGrid: GridState) => {
-    const gridObjects = getGridObjects(newGrid);
+  const selectedGrid = grids.find((grid) => grid.name === selectedGridName);
 
-    for (let row = 0; row < newGrid.length; row += 1) {
-      for (let column = 0; column < newGrid[row].length; column += 1) {
-        newGrid[row][column].objects.forEach((object) => {
-          if (_.isNil(object.connectedObjectIds)) {
-            return;
-          }
-          object.connectedObjectIds = _.filter(object.connectedObjectIds, (objectId) => (
-            !_.isNil(gridObjects[objectId])
-          ));
-        });
-      }
-    }
-  }
+  const attachedGridNamesByGridName = useMemo(
+    () => analyzeExits(grids).attachedGridNamesByGridName,
+    [grids],
+  );
 
-  const updateGrid = (newGrid: GridState) => {
-    cleanConnections(newGrid);
-    setGridStack((prevGridStack) => {
-      const newGridStack = _.clone(prevGridStack);
-      newGridStack.push(grid);
-      return newGridStack;
+  const exitIssues = useMemo(
+    () => analyzeExits(grids).issues,
+    [grids],
+  );
+  const overlapIssues = useMemo(() => findGridOverlaps(grids), [grids]);
+  const allObjects = useMemo(() => getAllObjects(grids), [grids]);
+  const doorAndWireObjects = useMemo(
+    () =>
+      allObjects.filter(
+        ({ object }) => doorTypes.includes(object.type) || wireTypes.includes(object.type),
+      ),
+    [allObjects],
+  );
+
+  const updateGrids = (updater: (previousGrids: GridData[]) => GridData[]) => {
+    setGrids((previousGrids) => {
+      setGridStack((stack) => [...stack, _.cloneDeep(previousGrids)]);
+      const updatedGrids = updater(_.cloneDeep(previousGrids));
+      cleanConnections(updatedGrids);
+      return applyExitLinks(updatedGrids).grids;
     });
-    setGrid(newGrid);
   };
 
   const undoLastMove = () => {
-    if (_.isEmpty(gridStack)) {
-      return;
+    if (gridStack.length === 0) return;
+    const restoredGrids = gridStack[gridStack.length - 1];
+    setGrids(_.cloneDeep(restoredGrids));
+
+    // Undoing an add or rename can remove the selected grid
+    if (!restoredGrids.some((grid) => grid.name === selectedGridName)) {
+      setSelectedGridName(START_GRID_NAME);
     }
-    const prevGrid = gridStack.pop() as GridState;
-    setGrid(prevGrid);
+
+    setGridStack((stack) => stack.slice(0, -1));
   };
 
-  const handleCellUpdate = (row: number, column: number) => {
-    const existingObject = grid[row][column].objects.find((gridObject) => gridObject.type === selectedButton)
+  const cleanConnections = (newGrids: GridData[]) => {
+    const allObjectIds = new Set(
+      getAllObjects(newGrids).map(({ object }) => object.id),
+    );
+    newGrids.forEach((grid) => {
+      grid.cells.forEach((row) => {
+        row.forEach((cell) => {
+          cell.objects.forEach((object) => {
+            if (object.connectedObjectIds) {
+              object.connectedObjectIds = object.connectedObjectIds.filter(
+                (objectId) => allObjectIds.has(objectId),
+              );
+            }
+          });
+        });
+      });
+    });
+  };
+
+  const updateSelectedGrid = (newCells: GridState) => {
+    updateGrids((previous) =>
+      previous.map((grid) =>
+        grid.name === selectedGridName
+          ? { ...grid, cells: newCells }
+          : grid,
+      ),
+    );
+  };
+
+  const handleCellUpdate = (
+    gridName: string,
+    row: number,
+    column: number,
+  ) => {
+    if (gridName !== selectedGridName) return;
+    const grid = grids.find((item) => item.name === gridName);
+    if (!grid) return;
+
+    const existingObject = getObjectsAtCell(grid, { row, column }).find(
+      (gridObject) => gridObject.type === selectedButton,
+    );
     if (existingObject) {
       handleRemoveObject({ row, column }, existingObject.id);
       return;
     }
 
-    const newGrid = _.cloneDeep(grid);
+    const newGrid = _.cloneDeep(grid.cells);
     if (cellTypes.includes(selectedButton as CellType)) {
       newGrid[row][column].cellType = selectedButton as CellType;
     } else {
       const objectType = selectedButton as ObjectType;
       newGrid[row][column].objects.push({
         type: objectType,
-        rotationDirection: rotatableObjectTypes.includes(objectType) ? 'up' : undefined,
-        id: generateId(objectType),
-        connectedObjectIds: switchAndWireTypes.includes(objectType) ? [] : undefined,
-        laserColor: laserColoredObjectTypes.includes(objectType) ? 'red' : undefined,
+        rotationDirection: rotatableObjectTypes.includes(objectType)
+          ? 'up'
+          : undefined,
+        id: generateUniqueId(objectType, grids),
+        connectedObjectIds: switchAndWireTypes.includes(objectType)
+          ? []
+          : undefined,
+        laserColor: laserColoredObjectTypes.includes(objectType)
+          ? 'red'
+          : undefined,
         countdownValue: objectType === 'Countdown' ? null : undefined,
-        creatureType: objectType === 'Creature' ? 'Line of Sight' : undefined,
+        creatureType:
+          objectType === 'Creature' ? 'Line of Sight' : undefined,
         exitLevel: objectType === 'Exit' ? '' : undefined,
         exitType: objectType === 'Exit' ? 'separate' : undefined,
       });
-
-      // Sort the objects so that floor appears below everything else
       newGrid[row][column].objects = _.sortBy(
         newGrid[row][column].objects,
-        (gridObject) => _.indexOf(objectTypes, gridObject.type)
+        (gridObject) => _.indexOf(objectTypes, gridObject.type),
       );
     }
-    updateGrid(newGrid);
+    updateSelectedGrid(newGrid);
   };
 
-  const generateId = (objectType: ObjectType) => {
-    return _.uniqueId(`${_.kebabCase(objectType)}-`);
-  };
-
-  const handleMouseDown = (event: React.MouseEvent<HTMLDivElement, MouseEvent>, row: number, column: number) => {
-    if (event.button === 0) { // Left mouse button
-      setMouseDownOnCell({ row, column });
-      if (selectedButton === 'Move Object') {
-        setObjectIdsBeingMoved(grid[row][column].objects.filter((object) => object.type !== 'Floor').map((object) => object.id));
-      } else {
-        handleCellUpdate(row, column);
-      }
-    }
-  };
-
-  const handleMouseEnter = (row: number, column: number) => {
-    if (mouseDownOnCell && (mouseDownOnCell.row !== row || mouseDownOnCell.column !== column)) {
-      if (selectedButton === 'Move Object') {
-        handleMoveObjects(objectIdsBeingMoved, mouseDownOnCell, { row, column });
-      } else {
-        handleCellUpdate(row, column);
-      }
-      setMouseDownOnCell({ row, column }); // Set mouseDownOnCell only after calling handleMoveObject because it uses mouseDownOnCell to determine where to move from
-    }
-    setHoverCell({ row, column });
-  };
-
-  const handleMouseUp = (event: React.MouseEvent<HTMLDivElement, MouseEvent>) => {
-    if (event.button === 0) { // Left mouse button
-      setMouseDownOnCell(null);
-    }
-  };
-
-  const handleMouseLeave = () => {
-    setHoverCell(null);
-  }
-
-  const addRow = (position: 'top' | 'bottom') => {
-    const newRow: CellState[] = Array.from(
-      { length: grid[0].length },
-      () => ({ cellType: 'Void', objects: [] })
-    );
-    if (position === 'top') {
-      updateGrid([newRow, ...grid]);
+  const handleMouseDown = (
+    event: React.MouseEvent<HTMLDivElement>,
+    gridName: string,
+    row: number,
+    column: number,
+  ) => {
+    if (event.button !== 0) return;
+    if (gridName !== selectedGridName) return;
+    setMouseDownOnCell({ row, column });
+    if (selectedButton === 'Move Object') {
+      setObjectIdsBeingMoved(
+        getObjectsAtCell(selectedGrid!, { row, column })
+          .filter((object) => object.type !== 'Floor')
+          .map((object) => object.id),
+      );
     } else {
-      updateGrid([...grid, newRow]);
+      handleCellUpdate(gridName, row, column);
     }
   };
 
-  const removeRow = (position: 'top' | 'bottom') => {
-    if (grid.length > 1) {
-      if (position === 'top') {
-        updateGrid(grid.slice(1));
+  const handleMouseEnter = (gridName: string, row: number, column: number) => {
+    if (gridName !== selectedGridName) return;
+    if (
+      mouseDownOnCell &&
+      (mouseDownOnCell.row !== row || mouseDownOnCell.column !== column)
+    ) {
+      if (selectedButton === 'Move Object') {
+        handleMoveObjects(
+          objectIdsBeingMoved,
+          mouseDownOnCell,
+          { row, column },
+        );
       } else {
-        updateGrid(grid.slice(0, -1));
+        handleCellUpdate(gridName, row, column);
       }
+      setMouseDownOnCell({ row, column });
     }
+    setHoverCell({ gridName, localCoordinate: { row, column } });
   };
 
-  const addColumn = (position: 'left' | 'right') => {
-    const newGrid = grid.map(row => {
-      const newRow = [...row];
-      if (position === 'left') {
-        newRow.unshift({ cellType: 'Void', objects: [] });
-      } else {
-        newRow.push({ cellType: 'Void', objects: [] });
-      }
-      return newRow;
-    });
-    updateGrid(newGrid);
+  const handleMouseUp = () => {
+    setMouseDownOnCell(null);
   };
 
-  const removeColumn = (position: 'left' | 'right') => {
-    if (grid[0].length > 1) {
-      const newGrid = grid.map(row => {
-        const newRow = [...row];
-        if (position === 'left') {
-          newRow.shift();
-        } else {
-          newRow.pop();
-        }
-        return newRow;
-      });
-      updateGrid(newGrid);
-    }
-  };
-
-  const handleRemoveObject = ({ row, column }: CellCoordinate, idToRemove: string) => {
-    const newGrid = _.cloneDeep(grid);
-    const cell = newGrid[row][column];
-    cell.objects = cell.objects.filter((cellObject) => cellObject.id !== idToRemove);
-    updateGrid(newGrid);
+  const handleRemoveObject = (
+    { row, column }: CellCoordinate,
+    idToRemove: string,
+  ) => {
+    if (!selectedGrid) return;
+    const newGrid = _.cloneDeep(selectedGrid.cells);
+    newGrid[row][column].objects = newGrid[row][column].objects.filter(
+      (object) => object.id !== idToRemove,
+    );
+    updateSelectedGrid(newGrid);
   };
 
   const handleMoveObjects = (
-    objectIdsBeingMoved: string[],
-    { row: previousRow, column: previousColumn }: CellCoordinate,
-    { row: newRow, column: newColumn }: CellCoordinate,
+    ids: string[],
+    previous: CellCoordinate,
+    next: CellCoordinate,
   ) => {
-    const newGrid = _.cloneDeep(grid);
-
-    const previousCellObjects = newGrid[previousRow][previousColumn].objects;
-    const objectsToMove = previousCellObjects.filter((object) => objectIdsBeingMoved.includes(object.id));
-    const newCellObjects = newGrid[newRow][newColumn].objects;
-    const objectsToMoveTypes = objectsToMove.map((object) => object.type);
-
-    newGrid[previousRow][previousColumn].objects = previousCellObjects.filter((object) => !objectIdsBeingMoved.includes(object.id));
-    newGrid[newRow][newColumn].objects = newCellObjects.filter((object) => !objectsToMoveTypes.includes(object.type)).concat(objectsToMove);
-
-    updateGrid(newGrid);
+    if (!selectedGrid) return;
+    const newGrid = _.cloneDeep(selectedGrid.cells);
+    const previousObjects = newGrid[previous.row][previous.column].objects;
+    const objectsToMove = previousObjects.filter((object) =>
+      ids.includes(object.id),
+    );
+    const movedTypes = objectsToMove.map((object) => object.type);
+    newGrid[previous.row][previous.column].objects = previousObjects.filter(
+      (object) => !ids.includes(object.id),
+    );
+    newGrid[next.row][next.column].objects = newGrid[next.row][next.column]
+      .objects
+      .filter((object) => !movedTypes.includes(object.type))
+      .concat(objectsToMove);
+    updateSelectedGrid(newGrid);
   };
 
-  const handleSetRotation = ({ row, column }: CellCoordinate, idToUpdate: string, direction: RotationDirection) => {
-    const newGrid = _.cloneDeep(grid);
-    const cell = newGrid[row][column];
-
-    const objectToUpdate = cell.objects.find((cellObject) => cellObject.id === idToUpdate);
-    objectToUpdate!.rotationDirection = direction;
-
-    updateGrid(newGrid);
+  const updateObject = (
+    coordinate: CellCoordinate,
+    id: string,
+    updater: (object: ObjectData) => void,
+  ) => {
+    if (!selectedGrid) return;
+    const newGrid = _.cloneDeep(selectedGrid.cells);
+    const object = newGrid[coordinate.row][coordinate.column].objects.find(
+      (item) => item.id === id,
+    );
+    if (object) updater(object);
+    updateSelectedGrid(newGrid);
   };
 
-  const handleSetCreatureType = ({ row, column }: CellCoordinate, idToUpdate: string, creatureType: CreatureType) => {
-    const newGrid = _.cloneDeep(grid);
-    const cell = newGrid[row][column];
+  const handleSetRotation = (
+    coordinate: CellCoordinate,
+    id: string,
+    direction: RotationDirection,
+  ) => updateObject(coordinate, id, (object) => {
+    object.rotationDirection = direction;
+  });
 
-    const objectToUpdate = cell.objects.find((cellObject) => cellObject.id === idToUpdate);
-    objectToUpdate!.creatureType = creatureType;
+  const handleSetCreatureType = (
+    coordinate: CellCoordinate,
+    id: string,
+    creatureType: CreatureType,
+  ) => updateObject(coordinate, id, (object) => {
+    object.creatureType = creatureType;
+  });
 
-    updateGrid(newGrid);
+  const handleSetExitType = (
+    coordinate: CellCoordinate,
+    id: string,
+    exitType: ExitType,
+  ) => updateObject(coordinate, id, (object) => {
+    object.exitType = exitType;
+  });
+
+  const handleSetLaserColor = (
+    coordinate: CellCoordinate,
+    id: string,
+    laserColor: LaserColor,
+  ) => updateObject(coordinate, id, (object) => {
+    object.laserColor = laserColor;
+  });
+
+  const handleSetCountdownValue = (
+    coordinate: CellCoordinate,
+    id: string,
+    countdownValue: number | null,
+  ) => updateObject(coordinate, id, (object) => {
+    object.countdownValue = countdownValue;
+  });
+
+  const handleSetExitLevel = (
+    _coordinate: CellCoordinate,
+    _id: string,
+    _exitLevel: string,
+  ) => {
+    toast.info('Exit destinations are derived automatically.');
   };
 
-  const handleSetExitLevel = ({ row, column }: CellCoordinate, idToUpdate: string, exitLevel: string) => {
-    const newGrid = _.cloneDeep(grid);
-    const cell = newGrid[row][column];
+  const handleConnect = (
+    _coordinate: CellCoordinate,
+    idToUpdate: string,
+    otherObjectId: string,
+  ) => {
+    updateGrids((previous) => {
+      const result = _.cloneDeep(previous);
+      const all = getAllObjects(result);
+      const other = all.find(({ object }) => object.id === otherObjectId);
+      if (!other) return result;
 
-    const objectToUpdate = cell.objects.find((cellObject) => cellObject.id === idToUpdate);
-    objectToUpdate!.exitLevel = exitLevel;
-
-    updateGrid(newGrid);
+      if (doorTypes.includes(other.object.type)) {
+        all.forEach(({ object }) => {
+          if (object.connectedObjectIds) {
+            object.connectedObjectIds = _.without(
+              object.connectedObjectIds,
+              otherObjectId,
+            );
+          }
+        });
+      }
+      const source = all.find(({ object }) => object.id === idToUpdate);
+      if (source?.object.connectedObjectIds) {
+        source.object.connectedObjectIds = _.uniq([
+          ...source.object.connectedObjectIds,
+          otherObjectId,
+        ]);
+      }
+      cleanConnections(result);
+      return result;
+    });
   };
 
-  const handleSetExitType = ({ row, column }: CellCoordinate, idToUpdate: string, exitType: ExitType) => {
-    const newGrid = _.cloneDeep(grid);
-    const cell = newGrid[row][column];
-
-    const objectToUpdate = cell.objects.find((cellObject) => cellObject.id === idToUpdate);
-    objectToUpdate!.exitType = exitType;
-
-    updateGrid(newGrid);
-  };
-
-  const handleSetLaserColor = ({ row, column }: CellCoordinate, idToUpdate: string, laserColor: LaserColor) => {
-    const newGrid = _.cloneDeep(grid);
-    const cell = newGrid[row][column];
-
-    const objectToUpdate = cell.objects.find((cellObject) => cellObject.id === idToUpdate);
-    objectToUpdate!.laserColor = laserColor;
-
-    updateGrid(newGrid);
-  };
-
-  const handleSetCountdownValue = ({ row, column }: CellCoordinate, idToUpdate: string, countdownValue: number | null) => {
-    const newGrid = _.cloneDeep(grid);
-    const cell = newGrid[row][column];
-
-    const objectToUpdate = cell.objects.find((cellObject) => cellObject.id === idToUpdate);
-    objectToUpdate!.countdownValue = countdownValue;
-
-    updateGrid(newGrid);
-  };
-
-  const handleConnect = ({ row, column }: CellCoordinate, idToUpdate: string, otherObjectId: string) => {
-    const newGrid = _.cloneDeep(grid);
-    const cell = newGrid[row][column];
-
-    const objectToUpdate = cell.objects.find((cellObject) => cellObject.id === idToUpdate);
-
-    const allObjectsForConnect = getGridObjects(newGrid);
-    const otherObject = allObjectsForConnect[otherObjectId];
-
-    if (doorTypes.includes(otherObject!.object.type)) {
-      _.values(allObjectsForConnect).forEach((object) => {
-        if (_.isNil(object.object.connectedObjectIds)) {
-          return;
+  const handleDisconnect = (
+    _coordinate: CellCoordinate,
+    idToUpdate: string,
+    otherObjectId: string,
+  ) => {
+    updateGrids((previous) => {
+      const result = _.cloneDeep(previous);
+      getAllObjects(result).forEach(({ object }) => {
+        if (object.id === idToUpdate && object.connectedObjectIds) {
+          object.connectedObjectIds = _.without(
+            object.connectedObjectIds,
+            otherObjectId,
+          );
         }
-        object.object.connectedObjectIds = _.without(object.object.connectedObjectIds, otherObjectId);
-      })
-    }
-
-    objectToUpdate!.connectedObjectIds!.push(otherObjectId);
-
-    updateGrid(newGrid);
-  };
-
-  const handleDisconnect = ({ row, column }: CellCoordinate, idToUpdate: string, otherObjectId: string) => {
-    const newGrid = _.cloneDeep(grid);
-    const cell = newGrid[row][column];
-
-    const objectToUpdate = cell.objects.find((cellObject) => cellObject.id === idToUpdate);
-    objectToUpdate!.connectedObjectIds = _.without(objectToUpdate!.connectedObjectIds, otherObjectId);
-
-    updateGrid(newGrid);
-  };
-
-  const notifyCopy = (result: boolean) => {
-    if (result) {
-      toast.success('Copied to clipboard');
-    } else {
-      toast.error('Could not copy to clipboard');
-    }
-  }
-
-  const loadLevelFromFile = async () => {
-    const levelJson = await loadFile();
-    const levelParsed = JSON.parse(levelJson) as JsonFormat;
-    loadGridFromJson(levelParsed);
-    toast.success('Loaded level from JSON');
+      });
+      return result;
+    });
   };
 
   const loadGridFromJson = useCallback((jsonData: JsonFormat) => {
-    const gridDataCells = jsonData.start.cells.map(row => (
-      row.map(jsonCell => {
-        const cellObjects = (jsonCell.objects ?? []).map(jsonCellObject => {
-          const objectId = jsonCellObject.id ?? generateId(jsonCellObject.type);
-          return {
-            ...jsonCellObject,
-            id: objectId,
-          };
-        });
-        const cellType: CellType = jsonCell.cellType ?? 'Void';
-        return { ...jsonCell, cellType, objects: cellObjects };
-      })
-    ))
+    const loaded = loadGridsFromJson(jsonData);
 
-    setGrid(gridDataCells);
+    if (loaded.length === 0) {
+      toast.error('The loaded level has no grids.');
+      return;
+    }
+    setGrids(loaded);
+    setSelectedGridName(START_GRID_NAME);
     setGridStack([]);
   }, []);
 
-  const allButtons: (CellType | ObjectType | ActionType)[] = _.concat(cellTypes, objectTypes, actionTypes);
-
-  const getGridObjects = (currentGrid: GridState) => {
-    const objects: { [key: string]: ObjectWithCoordinate } = {};
-    for (let row = 0; row < currentGrid.length; row += 1) {
-      for (let column = 0; column < currentGrid[row].length; column += 1) {
-        currentGrid[row][column].objects.forEach((object) => {
-          objects[object.id] = { object, coordinate: { row, column } };
-        });
-      }
+  const loadLevelFromFile = async () => {
+    try {
+      const parsed = JSON.parse(await loadFile()) as JsonFormat;
+      loadGridFromJson(parsed);
+      toast.success('Loaded level from JSON');
+    } catch (error) {
+      console.error(error);
+      toast.error(error instanceof Error ? `Could not load level: ${error.message}` : 'Could not load level');
     }
-    return objects;
   };
-  const allObjects: { [key: string]: ObjectWithCoordinate } = getGridObjects(grid);
-  const doorAndWireObjects: ObjectWithCoordinate[] = _.filter(allObjects, (object) => doorTypes.includes(object.object.type) || wireTypes.includes(object.object.type));
-
-  const buildGridJsonData = (currentGrid: GridState): JsonFormat => {
-    const gridJsonData = currentGrid.map(row => (
-      row.map(cell => {
-        const updatedCellObjects = cell.objects.map(cellObject => {
-          if (!_.includes(doorTypes, cellObject.type) && !_.includes(wireTypes, cellObject.type)) {
-            return _.omit(cellObject, 'id');
-          }
-          return cellObject;
-        });
-        const jsonCellObjects = _.isEmpty(updatedCellObjects) ? undefined : updatedCellObjects;
-        const jsonCellType = cell.cellType === 'Void' ? undefined : cell.cellType;
-        return { ...cell, cellType: jsonCellType, objects: jsonCellObjects };
-      })
-    ));
-    return {
-      start: {
-        cells: gridJsonData,
-        leftX: 0,
-        topY: 0,
-      }
-    };
-  };
-
-  const stringGridState = useMemo(() => JSON.stringify(buildGridJsonData(grid)), [grid]);
-
-  const getNewHighlightedCells = useCallback((
-    row: number,
-    column: number,
-    currentGrid: GridState,
-    currentDoorAndWireObjects: ObjectWithCoordinate[],
-    currentAllObjects: { [key: string]: ObjectWithCoordinate; },
-  ) => {
-    const newHighlightedCells: CellCoordinate[] = [];
-    currentGrid[row][column].objects.forEach((gridObject) => {
-      if (!_.isNil(gridObject.connectedObjectIds)) {
-        const connectedObjects: ObjectWithCoordinate[] = _.filter(
-          currentDoorAndWireObjects,
-          (doorOrWire) => gridObject.connectedObjectIds?.includes(doorOrWire.object.id) ?? false,
-        );
-        const coordinates = _.map(connectedObjects, (connectedObject) => connectedObject.coordinate);
-        newHighlightedCells.push(...coordinates);
-      }
-
-      _.values(currentAllObjects).forEach((otherObject) => {
-        if (otherObject.object.connectedObjectIds?.includes(gridObject.id)) {
-          newHighlightedCells.push(otherObject.coordinate);
-        }
-      })
-    });
-    return newHighlightedCells;
-  }, []);
-
-  useEffect(() => {
-    let newHighlightedCells: CellCoordinate[] = [];
-    if (hoverCell) {
-      const { row, column } = hoverCell;
-      newHighlightedCells = getNewHighlightedCells(row, column, grid, doorAndWireObjects, allObjects);
-    }
-
-    if (!_.isEqual(newHighlightedCells, highlightedCells)) {
-      setHighlightedCells(newHighlightedCells);
-    }
-  }, [grid, hoverCell, allObjects, doorAndWireObjects, highlightedCells, getNewHighlightedCells]);
 
   useEffect(() => {
     const urlParams = new URLSearchParams(window.location.search);
     const levelName = urlParams.get('level');
     if (levelName) {
-      // Load level from the public/levels folder
       import(`../public/levels/${levelName}.json`)
-        .then((res) => {
-          const jsonData = res.default as JsonFormat;
-          loadGridFromJson(jsonData);
+        .then((result) => {
+          loadGridFromJson(result.default as JsonFormat);
           toast.success(`Loaded level: ${levelName}`);
         })
-        .catch((error) => {
-          console.error('Error loading level:', error);
-          toast.error(`Failed to load level: ${levelName}`);
-        });
+        .catch(() => toast.error(`Failed to load level: ${levelName}`));
     }
   }, [loadGridFromJson]);
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.code !== 'Space') return;
+      const target = event.target;
+      if (
+        target instanceof HTMLElement &&
+        (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))
+      ) return;
+      event.preventDefault();
+      setSpacePressed(true);
+    };
+    const handleKeyUp = (event: KeyboardEvent) => {
+      if (event.code === 'Space') setSpacePressed(false);
+    };
+    const handleBlur = () => {
+      setSpacePressed(false);
+      setIsPanning(false);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('keyup', handleKeyUp);
+    window.addEventListener('blur', handleBlur);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('keyup', handleKeyUp);
+      window.removeEventListener('blur', handleBlur);
+    };
+  }, []);
+
+  useEffect(() => {
+    setHighlightedCells([]);
+
+    if (!hoverCell) return;
+
+    const grid = grids.find((item) => item.name === hoverCell.gridName);
+    if (!grid) return;
+
+    const hoveredObjectIds = getObjectsAtCell(grid, hoverCell.localCoordinate)
+      .map((object) => object.id);
+
+    setHighlightedCells(
+      allObjects.filter(({ object }) => {
+        if (hoveredObjectIds.includes(object.id)) return false; // Don't highlight the hovered cell itself
+
+        const connectedFromHoverCell = hoveredObjectIds.some((id) =>
+          allObjects.some(
+            (candidate) =>
+              candidate.object.id === id &&
+              candidate.object.connectedObjectIds?.includes(object.id),
+          ),
+        );
+        const connectedToHoverCell = hoveredObjectIds.some((id) =>
+          object.connectedObjectIds?.includes(id),
+        );
+        return connectedFromHoverCell || connectedToHoverCell;
+      }),
+    );
+  }, [hoverCell, grids, allObjects]);
+
+  const buildJsonData = (): JsonFormat => {
+    const result: JsonFormat = {};
+    grids.forEach((grid) => {
+      result[grid.name] = {
+        leftX: grid.leftX,
+        topY: grid.topY,
+        cells: grid.cells.map((row) =>
+          row.map((cell) => ({
+            cellType: cell.cellType === 'Void' ? undefined : cell.cellType,
+            objects: cell.objects.length
+              ? cell.objects.map((object) => {
+                  if (!doorTypes.includes(object.type) && !wireTypes.includes(object.type)) {
+                    return _.omit(object, 'id') as any;
+                  }
+                  return object;
+                })
+              : undefined,
+          })),
+        ),
+      };
+    });
+    return result;
+  };
+
+  const stringGridState = JSON.stringify(buildJsonData());
+
+  const hasValidationIssues = exitIssues.length > 0 || overlapIssues.length > 0;
+
+  const resizeSelectedGrid = (
+    side: GridSide,
+    sizeChange: 1 | -1,
+    resizeCells: (cells: GridState) => void,
+  ) => {
+    const rowDelta = side === 'top' ? -sizeChange : side === 'bottom' ? sizeChange : 0;
+    const columnDelta = side === 'left' ? -sizeChange : side === 'right' ? sizeChange : 0;
+
+    updateGrids((previous) => {
+      const result = moveAttachedGrids(
+        previous,
+        selectedGridName,
+        rowDelta,
+        columnDelta,
+        attachedGridNamesByGridName,
+      );
+      const grid = result.find((item) => item.name === selectedGridName)!;
+      resizeCells(grid.cells);
+      if (side === 'top') grid.topY += rowDelta;
+      if (side === 'left') grid.leftX += columnDelta;
+      return result;
+    });
+  };
+
+  const emptyCell = (): CellState => ({ cellType: 'Void', objects: [] });
+
+  const addRow = (position: 'top' | 'bottom') => {
+    if (!selectedGrid) return;
+    resizeSelectedGrid(position, 1, (cells) => {
+      const newRow = Array.from({ length: cells[0].length }, emptyCell);
+      if (position === 'top') cells.unshift(newRow);
+      else cells.push(newRow);
+    });
+  };
+
+  const removeRow = (position: 'top' | 'bottom') => {
+    if (!selectedGrid || selectedGrid.cells.length <= 1) return;
+    resizeSelectedGrid(position, -1, (cells) => {
+      if (position === 'top') cells.shift();
+      else cells.pop();
+    });
+  };
+
+  const addColumn = (position: 'left' | 'right') => {
+    if (!selectedGrid) return;
+    resizeSelectedGrid(position, 1, (cells) => cells.forEach((row) => {
+      if (position === 'left') row.unshift(emptyCell());
+      else row.push(emptyCell());
+    }));
+  };
+
+  const removeColumn = (position: 'left' | 'right') => {
+    if (!selectedGrid || selectedGrid.cells[0].length <= 1) return;
+    resizeSelectedGrid(position, -1, (cells) => cells.forEach((row) => {
+      if (position === 'left') row.shift();
+      else row.pop();
+    }));
+  };
+
+  const moveGrid = (rowDelta: number, columnDelta: number) => {
+    if (!selectedGrid) return;
+    updateGrids((previous) => {
+      const grid = previous.find((item) => item.name === selectedGridName)!;
+      grid.topY += rowDelta;
+      grid.leftX += columnDelta;
+      return moveAttachedGrids(
+        previous,
+        selectedGridName,
+        rowDelta,
+        columnDelta,
+        attachedGridNamesByGridName,
+      );
+    });
+  };
+
+  const addGrid = (sideToAttachTo: GridSide) => {
+    if (!selectedGrid) return;
+    const name = prompt(`Name for grid to add to ${sideToAttachTo}:`);
+    if (!name || grids.some((grid) => grid.name === name)) {
+      if (name) toast.error('Grid names must be unique');
+      return;
+    }
+    const newGridWidth = NEW_GRID_SIZE;
+    const newGridHeight = NEW_GRID_SIZE;
+    updateGrids((previous) => [
+      ...previous,
+      {
+        name,
+        leftX: getNewGridLeftX(selectedGrid, newGridWidth, sideToAttachTo),
+        topY: getNewGridTopY(selectedGrid, newGridHeight, sideToAttachTo),
+        cells: emptyGrid(newGridWidth, newGridHeight),
+      },
+    ]);
+    setSelectedGridName(name);
+  };
+
+  const renameGrid = () => {
+    if (!selectedGrid || selectedGrid.name === START_GRID_NAME) return;
+    const name = prompt('New grid name:', selectedGrid.name);
+    if (!name || name === START_GRID_NAME) return;
+    if (grids.some((grid) => grid.name === name)) {
+      toast.error('Grid names must be unique.');
+      return;
+    }
+    updateGrids((previous) =>
+      previous.map((grid) =>
+        grid.name === selectedGridName ? { ...grid, name } : grid,
+      ),
+    );
+    setSelectedGridName(name);
+  };
+
+  const deleteGrid = () => {
+    if (!selectedGrid || selectedGrid.name === START_GRID_NAME) return;
+    updateGrids((previous) =>
+      previous.filter((grid) => grid.name !== selectedGridName),
+    );
+    setSelectedGridName(START_GRID_NAME);
+  };
+
+  useEffect(() => {
+    const viewport = viewportRef.current;
+    if (!viewport) return;
+    const handleWheel = (event: WheelEvent) => {
+      event.preventDefault();
+      setZoom((current) => Math.min(
+        1,
+        Math.max(0.25, current * (event.deltaY < 0 ? 1.1 : 0.9)),
+      ));
+    };
+    viewport.addEventListener('wheel', handleWheel, { passive: false });
+    return () => viewport.removeEventListener('wheel', handleWheel);
+  }, []);
+
+  useEffect(() => {
+    const viewport = viewportRef.current;
+    if (!viewport) return;
+    const keepCellVisible = () => {
+      const { width, height } = viewport.getBoundingClientRect();
+      setPan((current) => constrainPan(current, grids, zoom, width, height));
+    };
+    keepCellVisible();
+    const observer = new ResizeObserver(keepCellVisible);
+    observer.observe(viewport);
+    return () => observer.disconnect();
+  }, [grids, zoom]);
+
+  const handleViewportMouseDown = (
+    event: React.MouseEvent<HTMLDivElement>,
+  ) => {
+    if (event.button !== 1 && !(event.button === 0 && spacePressed)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    setIsPanning(true);
+    panStart.current = {
+      mousePoint: { x: event.clientX, y: event.clientY },
+      panPoint: pan
+    };
+  };
+
+  const handleViewportMouseMove = (
+    event: React.MouseEvent<HTMLDivElement>,
+  ) => {
+    if (!isPanning) return;
+    const viewport = viewportRef.current;
+    if (!viewport) return;
+    const nextPan = {
+      x: panStart.current.panPoint.x + event.clientX - panStart.current.mousePoint.x,
+      y: panStart.current.panPoint.y + event.clientY - panStart.current.mousePoint.y,
+    };
+    const { width: viewportWidth, height: viewportHeight } = viewport.getBoundingClientRect();
+    setPan(constrainPan(nextPan, grids, zoom, viewportWidth, viewportHeight));
+  };
+
+  useEffect(() => {
+    const handleWindowMouseUp = () => {
+      handleMouseUp();
+      setIsPanning(false);
+    };
+    window.addEventListener('mouseup', handleWindowMouseUp);
+    return () => window.removeEventListener('mouseup', handleWindowMouseUp);
+  }, []);
+
+  const allButtons: (CellType | ObjectType | ActionType)[] =
+    _.concat(cellTypes, objectTypes, actionTypes);
 
   return (
     <div className="main-container" onMouseUp={handleMouseUp}>
       <ToastContainer />
       <div className="sidebar">
+        <label>
+          <div className="grid-select-container">
+            <select
+              className="grid-select"
+              value={selectedGridName}
+              onChange={(event) => setSelectedGridName(event.target.value)}
+            >
+              {grids.map((grid) => (
+                <option key={grid.name} value={grid.name}>
+                  {grid.name}
+                </option>
+              ))}
+            </select>
+            <button
+              disabled={selectedGridName === START_GRID_NAME}
+              onClick={renameGrid}
+            >
+              Rename
+            </button>
+            <button
+              disabled={selectedGridName === START_GRID_NAME}
+              onClick={deleteGrid}
+            >
+              Delete
+            </button>
+          </div>
+        </label>
         {_.chunk(allButtons, 2).map((buttonsChunk, index) => (
           <div className="sidebar-row" key={index}>
             {buttonsChunk.map((button) => (
@@ -453,65 +746,173 @@ function App() {
         ))}
         <div className="config-buttons">
           <div className="config-buttons-row">
-            <button onClick={() => addRow('top')}>+ Top</button>
-            <button onClick={() => removeRow('top')}>- Top</button>
+            <div className="label-with-buttons small">
+              <span>Top:</span>
+              <button onClick={() => addRow('top')}>+</button>
+              <button onClick={() => removeRow('top')}>-</button>
+            </div>
+            <div className="label-with-buttons small">
+              <span>Bottom:</span>
+              <button onClick={() => addRow('bottom')}>+</button>
+              <button onClick={() => removeRow('bottom')}>-</button>
+            </div>
           </div>
           <div className="config-buttons-row">
-            <button onClick={() => addRow('bottom')}>+ Bottom</button>
-            <button onClick={() => removeRow('bottom')}>- Bottom</button>
+            <div className="label-with-buttons small">
+              <span>Left:</span>
+              <button onClick={() => addColumn('left')}>+</button>
+              <button onClick={() => removeColumn('left')}>-</button>
+            </div>
+            <div className="label-with-buttons small">
+              <span>Right:</span>
+              <button onClick={() => addColumn('right')}>+</button>
+              <button onClick={() => removeColumn('right')}>-</button>
+            </div>
           </div>
           <div className="config-buttons-row">
-            <button onClick={() => addColumn('left')}>+ Left</button>
-            <button onClick={() => removeColumn('left')}>- Left</button>
+            <div className="label-with-buttons large">
+              <span>Move:</span>
+              <button onClick={() => moveGrid(-1, 0)}>Up</button>
+              <button onClick={() => moveGrid(1, 0)}>Down</button>
+              <button onClick={() => moveGrid(0, -1)}>Left</button>
+              <button onClick={() => moveGrid(0, 1)}>Right</button>
+            </div>
           </div>
           <div className="config-buttons-row">
-            <button onClick={() => addColumn('right')}>+ Right</button>
-            <button onClick={() => removeColumn('right')}>- Right</button>
+            <div className="label-with-buttons large">
+              <span>Add:</span>
+              <button onClick={() => addGrid('top')}>Up</button>
+              <button onClick={() => addGrid('bottom')}>Down</button>
+              <button onClick={() => addGrid('left')}>Left</button>
+              <button onClick={() => addGrid('right')}>Right</button>
+            </div>
           </div>
           <div className="config-buttons-row">
-            <button disabled={_.isEmpty(gridStack)} onClick={undoLastMove}>Undo</button>
+            <button disabled={gridStack.length === 0} onClick={undoLastMove}>Undo</button>
           </div>
+          {hasValidationIssues && (
+            <div className="validation-errors">
+              {[...exitIssues.map((issue) => issue.message), ...overlapIssues.map((issue) => issue.message)]
+                .filter((message, index, messages) => messages.indexOf(message) === index)
+                .map((message) => <div key={message}>{message}</div>)}
+            </div>
+          )}
           <div className="config-buttons-row">
-            <CopyToClipboard text={stringGridState} onCopy={(text, result) => notifyCopy(result)}>
-              <button>Save to Clipboard</button>
+            <CopyToClipboard
+              text={hasValidationIssues ? '' : stringGridState}
+              onCopy={() => {
+                toast.success('Copied to clipboard');
+              }}
+            >
+              <button disabled={hasValidationIssues}>Save to Clipboard</button>
             </CopyToClipboard>
           </div>
           <div className="config-buttons-row">
-            <button onClick={() => exportFile(stringGridState, 'level.json')}>Save to File</button>
+            <button
+              disabled={hasValidationIssues}
+              onClick={() => {
+                exportFile(stringGridState, 'level.json');
+              }}
+            >
+              Save to File
+            </button>
           </div>
           <div className="config-buttons-row">
             <button onClick={loadLevelFromFile}>Load from File</button>
           </div>
         </div>
       </div>
-      <div className="grid" onMouseLeave={handleMouseLeave}>
-        {_.map(_.range(grid.length), (row) => (
-          <div className="grid-row" key={row}>
-            {_.map(_.range(grid[row].length), (column) => (
-              <Cell
-                key={`${row}-${column}`}
-                coordinate={{ row, column }}
-                cellType={grid[row][column].cellType}
-                isHighlighted={highlightedCells.some(
-                  ({ row: highlightedRow, column: highlightedColumn }) => highlightedRow === row && highlightedColumn === column
-                )}
-                objects={grid[row][column].objects}
-                onMouseDown={(event: React.MouseEvent<HTMLDivElement, MouseEvent>) => handleMouseDown(event, row, column)}
-                onMouseEnter={() => handleMouseEnter(row, column)}
-                onRemoveObject={handleRemoveObject}
-                onSetRotation={handleSetRotation}
-                onSetCreatureType={handleSetCreatureType}
-                onSetExitLevel={handleSetExitLevel}
-                onSetExitType={handleSetExitType}
-                onSetLaserColor={handleSetLaserColor}
-                onSetCountdownValue={handleSetCountdownValue}
-                onConnect={handleConnect}
-                onDisconnect={handleDisconnect}
-                doorsAndWires={doorAndWireObjects}
-              />
-            ))}
-          </div>
-        ))}
+      <div
+        ref={viewportRef}
+        className={`viewport ${isPanning ? 'panning' : ''}`}
+        onMouseDownCapture={handleViewportMouseDown}
+        onMouseMove={handleViewportMouseMove}
+        onMouseUp={() => setIsPanning(false)}
+      >
+        <div
+          className="level-world"
+          style={{
+            transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
+          }}
+        >
+          {grids.map((grid) => {
+            const overlapIssue = overlapIssues.find((issue) =>
+              issue.gridNames.includes(grid.name),
+            );
+            return (
+              <div
+                key={grid.name}
+                className={`grid ${grid.name === selectedGridName ? 'grid-selected' : 'grid-faded'} ${overlapIssue ? 'grid-overlap' : ''}`}
+                style={{
+                  left: grid.leftX * CELL_STEP,
+                  top: grid.topY * CELL_STEP,
+                }}
+                onMouseDown={(event) => {
+                  if (event.button !== 0) return;
+                  if (grid.name !== selectedGridName) {
+                    event.stopPropagation();
+                    setSelectedGridName(grid.name);
+                  }
+                }}
+              >
+                {grid.cells.map((row, rowIndex) => (
+                  <div className="grid-row" key={rowIndex}>
+                    {row.map((cell, columnIndex) => {
+                      const exitIssue = exitIssues.find(
+                        (item) =>
+                          item.exitCoordinate.gridName === grid.name &&
+                          areCoordinatesMatching(item.exitCoordinate.localCoordinate, { row: rowIndex, column: columnIndex })
+                      );
+                      const isHighlighted = highlightedCells.some(
+                        (item) =>
+                          item.gridName === grid.name &&
+                          areCoordinatesMatching(item.localCoordinate, { row: rowIndex, column: columnIndex }),
+                      );
+                      return (
+                        <Cell
+                          key={`${rowIndex}-${columnIndex}`}
+                          coordinate={{ row: rowIndex, column: columnIndex }}
+                          gridName={grid.name}
+                          isActive={grid.name === selectedGridName}
+                          onSelect={() => setSelectedGridName(grid.name)}
+                          cellType={cell.cellType}
+                          objects={cell.objects}
+                          isHighlighted={isHighlighted}
+                          exitIssueMessage={exitIssue?.message}
+                          onMouseDown={(event) =>
+                            handleMouseDown(
+                              event,
+                              grid.name,
+                              rowIndex,
+                              columnIndex,
+                            )
+                          }
+                          onMouseEnter={() =>
+                            handleMouseEnter(
+                              grid.name,
+                              rowIndex,
+                              columnIndex,
+                            )
+                          }
+                          onRemoveObject={handleRemoveObject}
+                          onSetRotation={handleSetRotation}
+                          onSetCreatureType={handleSetCreatureType}
+                          onSetExitLevel={handleSetExitLevel}
+                          onSetExitType={handleSetExitType}
+                          onSetLaserColor={handleSetLaserColor}
+                          onSetCountdownValue={handleSetCountdownValue}
+                          onConnect={handleConnect}
+                          onDisconnect={handleDisconnect}
+                          doorsAndWires={doorAndWireObjects}
+                        />
+                      );
+                    })}
+                  </div>
+                ))}
+              </div>
+            );
+          })}
+        </div>
       </div>
     </div>
   );
