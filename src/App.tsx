@@ -188,7 +188,7 @@ function App() {
         creatureType:
           objectType === 'Creature' ? 'Line of Sight' : undefined,
         exitLevel: objectType === 'Exit' ? '' : undefined,
-        exitType: objectType === 'Exit' ? 'separate' : undefined,
+        exitType: objectType === 'Exit' ? 'together' : undefined,
       });
       newGrid[row][column].objects = _.sortBy(
         newGrid[row][column].objects,
