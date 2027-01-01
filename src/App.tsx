@@ -48,7 +48,8 @@ import {
   areCoordinatesMatching,
   getNewGridLeftX,
   getNewGridTopY,
-  NEW_GRID_SIZE
+  NEW_GRID_SIZE,
+  getGlobalCoordinate
 } from './gridCalculations';
 
 const emptyGrid = (width: number, height: number): GridState =>
@@ -871,7 +872,8 @@ function App() {
                       return (
                         <Cell
                           key={`${rowIndex}-${columnIndex}`}
-                          coordinate={{ row: rowIndex, column: columnIndex }}
+                          localCoordinate={{ row: rowIndex, column: columnIndex }}
+                          globalCoordinate={getGlobalCoordinate(grid, { row: rowIndex, column: columnIndex })}
                           gridName={grid.name}
                           isActive={grid.name === selectedGridName}
                           onSelect={() => setSelectedGridName(grid.name)}

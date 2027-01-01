@@ -108,7 +108,8 @@ export interface GridOverlapIssue {
 }
 
 export interface CellProps {
-  coordinate: CellCoordinate;
+  localCoordinate: CellCoordinate;
+  globalCoordinate: CellCoordinate;
   gridName: string;
   isActive: boolean;
   onSelect: () => void;
@@ -135,12 +136,12 @@ export interface CellContextMenuProps {
   objects: ObjectData[];
   hideAll: () => void;
   doorsAndWires: ObjectWithCoordinate[];
-  sourceLocalCoordinate: CellCoordinate;
-  sourceGridName: string;
+  sourceGlobalCoordinate: CellCoordinate;
 }
 
 export interface ContextMenuItemClickProps {
-  coordinate: CellCoordinate;
+  localCoordinate: CellCoordinate;
+  globalCoordinate: CellCoordinate;
   onRemoveObject: (coordinate: CellCoordinate, id: string) => void;
   onSetRotation: (coordinate: CellCoordinate, id: string, direction: RotationDirection) => void;
   onSetCreatureType: (coordinate: CellCoordinate, id: string, creatureType: CreatureType) => void;

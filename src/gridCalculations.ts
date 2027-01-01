@@ -307,28 +307,17 @@ export function constrainPan(
 }
 
 export const getSortedConnectionCandidates = (
-  sourceGridName: string,
-  sourceLocalCoordinate: CellCoordinate,
-  gridObject: ObjectData,
+  sourceGlobalCoordinate: CellCoordinate,
   doorsAndWires: ObjectWithCoordinate[]
 ): ObjectWithCoordinate[] => {
-  const sourceObject = doorsAndWires.find(
-    (item) => item.gridName === sourceGridName
-      && areCoordinatesMatching(item.localCoordinate, sourceLocalCoordinate)
-      && item.object.id === gridObject.id,
-  );
-  if (sourceObject === undefined) {
-    return doorsAndWires; // This shouldn't happen; just return the original list to avoid an error
-  }
-
   const sortedDoorsAndWires = [...doorsAndWires].sort((first, second) => {
     const firstDistance = taxicabDistance(
       first.globalCoordinate,
-      sourceObject.globalCoordinate
+      sourceGlobalCoordinate
     );
     const secondDistance = taxicabDistance(
       second.globalCoordinate,
-      sourceObject.globalCoordinate
+      sourceGlobalCoordinate
     );
     return firstDistance - secondDistance;
   });

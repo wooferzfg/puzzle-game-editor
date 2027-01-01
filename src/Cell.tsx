@@ -9,8 +9,8 @@ import { GridObject } from './GridObject';
 import { Tooltip } from './Tooltip';
 
 export function Cell({
-  coordinate: { row, column },
-  gridName,
+  localCoordinate,
+  globalCoordinate,
   isActive,
   onSelect,
   cellType,
@@ -51,7 +51,8 @@ export function Cell({
     event.preventDefault();
 
     const props: ContextMenuItemClickProps = {
-      coordinate: { row, column },
+      localCoordinate,
+      globalCoordinate,
       onRemoveObject: (...args) => callbacks.current.onRemoveObject(...args),
       onSetRotation: (...args) => callbacks.current.onSetRotation(...args),
       onSetCreatureType: (...args) => callbacks.current.onSetCreatureType(...args),
@@ -104,7 +105,7 @@ export function Cell({
   return (
     <Tooltip tooltipContent={getHoverTooltip()}>
       <div
-        key={`${row}-${column}`}
+        key={`${globalCoordinate.row}-${globalCoordinate.column}`}
         className={`grid-item ${isHighlighted ? 'highlighted' : ''} ${exitIssueMessage ? 'exit-invalid' : ''}`}
         title={exitIssueMessage}
         onMouseDown={onMouseDown}
@@ -122,8 +123,7 @@ export function Cell({
               objects={objects}
               hideAll={hideAll}
               doorsAndWires={doorsAndWires}
-              sourceLocalCoordinate={{ row, column }}
-              sourceGridName={gridName}
+              sourceGlobalCoordinate={globalCoordinate}
             />,
             document.body,
           )}

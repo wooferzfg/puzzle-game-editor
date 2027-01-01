@@ -9,8 +9,7 @@ export function CellContextMenu({
   objects,
   hideAll,
   doorsAndWires,
-  sourceLocalCoordinate,
-  sourceGridName,
+  sourceGlobalCoordinate,
 }: CellContextMenuProps) {
   const menuItems: ReactNode[] = [];
 
@@ -23,7 +22,7 @@ export function CellContextMenu({
       <Item
         key={`${gridObject.id}-remove`}
         onClick={({ props }: { props?: ContextMenuItemClickProps }) => {
-          const { coordinate: { row, column }, onRemoveObject } = props!;
+          const { localCoordinate: { row, column }, onRemoveObject } = props!;
           onRemoveObject({ row, column }, gridObject.id);
           hideAll();
         }}
@@ -39,7 +38,7 @@ export function CellContextMenu({
           <Item
             key={`${gridObject.id}-rotation-${direction}`}
             onClick={({ props }: { props?: ContextMenuItemClickProps }) => {
-              const { coordinate: { row, column }, onSetRotation } = props!;
+              const { localCoordinate: { row, column }, onSetRotation } = props!;
               onSetRotation({ row, column }, gridObject.id, direction);
               hideAll();
             }}
@@ -57,7 +56,7 @@ export function CellContextMenu({
           <Item
             key={`${gridObject.id}-creature-${creatureType}`}
             onClick={({ props }: { props?: ContextMenuItemClickProps }) => {
-              const { coordinate: { row, column }, onSetCreatureType } = props!;
+              const { localCoordinate: { row, column }, onSetCreatureType } = props!;
               onSetCreatureType({ row, column }, gridObject.id, creatureType);
               hideAll();
             }}
@@ -74,7 +73,7 @@ export function CellContextMenu({
         <Item
           key={`${gridObject.id}-exit-type`}
           onClick={({ props }: { props?: ContextMenuItemClickProps }) => {
-            const { coordinate: { row, column }, onSetExitType } = props!;
+            const { localCoordinate: { row, column }, onSetExitType } = props!;
             onSetExitType({ row, column }, gridObject.id, gridObject.exitType === 'separate' ? 'together' : 'separate');
             hideAll();
           }}
@@ -91,7 +90,7 @@ export function CellContextMenu({
         <Item
           key={`${gridObject.id}-laser-color`}
           onClick={({ props }: { props?: ContextMenuItemClickProps }) => {
-            const { coordinate: { row, column }, onSetLaserColor } = props!;
+            const { localCoordinate: { row, column }, onSetLaserColor } = props!;
             onSetLaserColor({ row, column }, gridObject.id, newLaserColor);
             hideAll();
           }}
@@ -108,7 +107,7 @@ export function CellContextMenu({
           <Item
             key={`${gridObject.id}-countdown-${countdownValue}`}
             onClick={({ props }: { props?: ContextMenuItemClickProps }) => {
-              const { coordinate: { row, column }, onSetCountdownValue } = props!;
+              const { localCoordinate: { row, column }, onSetCountdownValue } = props!;
               onSetCountdownValue({ row, column }, gridObject.id, countdownValue);
               hideAll();
             }}
@@ -123,12 +122,7 @@ export function CellContextMenu({
     if (switchAndWireTypes.includes(gridObject.type)) {
       const connectSubMenuItems: ReactNode[] = [];
 
-      const sortedDoorsAndWires = getSortedConnectionCandidates(
-        sourceGridName,
-        sourceLocalCoordinate,
-        gridObject,
-        doorsAndWires
-      );
+      const sortedDoorsAndWires = getSortedConnectionCandidates(sourceGlobalCoordinate, doorsAndWires);
       sortedDoorsAndWires.forEach((doorOrWire) => {
         if (doorOrWire.object.id === gridObject.id || doorOrWire.object.connectedObjectIds?.includes(gridObject.id)) {
           return;
@@ -138,7 +132,7 @@ export function CellContextMenu({
           <Item
             key={`${gridObject.id}-connect-${doorOrWire.object.id}`}
             onClick={({ props }: { props?: ContextMenuItemClickProps }) => {
-              const { coordinate: { row, column }, onConnect } = props!;
+              const { localCoordinate: { row, column }, onConnect } = props!;
               onConnect({ row, column }, gridObject.id, doorOrWire.object.id);
               hideAll();
             }}
@@ -153,7 +147,7 @@ export function CellContextMenu({
         <Item
           key={`${gridObject.id}-disconnect-${connectedObjectId}`}
           onClick={({ props }: { props?: ContextMenuItemClickProps }) => {
-            const { coordinate: { row, column }, onDisconnect } = props!;
+            const { localCoordinate: { row, column }, onDisconnect } = props!;
             onDisconnect({ row, column }, gridObject.id, connectedObjectId);
             hideAll();
           }}
